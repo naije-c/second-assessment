@@ -8,7 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(OpenCV 4 REQUIRED COMPONENTS core imgcodecs imgproc calib3d videoio objdetect)
 
-foreach(target IN ITEMS camera calibrate qr_pose)
+foreach(target IN ITEMS camera calibrate qr_pose armor_pose)
     add_executable(${target} src/${target}.cpp)
     target_include_directories(${target} PRIVATE ${OpenCV_INCLUDE_DIRS})
     target_link_libraries(${target} PRIVATE ${OpenCV_LIBS})

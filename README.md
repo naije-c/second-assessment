@@ -39,7 +39,8 @@ RoboMaster 算法组第二阶段考核项目，基于 **C++17 + CMake + OpenCV 4
 ├── src/
 │   ├── camera.cpp          # A.1 摄像头 V4L2 连续采帧与无头预览输出
 │   ├── calibrate.cpp       # A.2 棋盘格相机标定与内参导出
-│   └── qr_pose.cpp         # A.3 二维码检测与 PnP 位姿解算
+│   ├── qr_pose.cpp         # A.3 二维码检测与 PnP 位姿解算
+│   └── armor_pose.cpp      # A.4 蓝色灯条识别与小装甲板静态测距测角
 ├── include/                # 公共头文件
 ├── config/                 # 运行期配置文件（camera.yml 等）
 ├── tests/                  # 单元测试与验证数据
@@ -67,7 +68,7 @@ cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release -j"$(nproc)"
 ```
 
-构建完成后在 `build/` 下生成 `camera`、`calibrate` 与 `qr_pose` 三个可执行文件。
+构建完成后在 `build/` 下生成 `camera`、`calibrate`、`qr_pose` 与 `armor_pose` 四个可执行文件。
 
 ---
 
@@ -133,6 +134,24 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory debug/preview
 - 使用 `cv::QRCodeDetector` 定位 4 个外角点并统一为顺时针顺序，结合 `cv::SOLVEPNP_IPPE_SQUARE` 求解位姿；
 - 终端输出 `q`（mm）、`theta`（deg）、`alpha`（deg），并在 `debug/qr-corners.jpg` 保存带绿色外框与角点编号的调试图。
 
+### 4. A.4 小装甲板蓝色灯条识别与测距测角（`armor_pose`）
+
+依赖 A.2 生成的 `config/camera.yml`，从输入图像中提取蓝色灯条、配对左右灯条中轴线 4 个端点，调用 `cv::SOLVEPNP_IPPE` 解算小装甲板相对相机的距离 `v`、水平方位角 `theta` 与倾角 `alpha`：
+
+```bash
+./build/armor_pose [图片路径] [两灯条中心距mm] [灯条高mm]
+```
+
+示例：
+
+```bash
+./build/armor_pose                           # 默认读取 debug/preview/live.jpg，尺寸 119 × 40 mm
+./build/armor_pose debug/armor-test-ai.jpg   # 指定静态测试图
+```
+
+- 采用通道相减 `B - R` 阈值分割与闭运算提取蓝色灯条（外轮廓提取抗过曝白芯），通过 `cv::minAreaRect` 短边中点求灯条上下端点；
+- 终端输出 `v`（mm）、`theta`（deg）、`alpha`（deg），并在 `debug/armor-corners.jpg` 保存带绿框、角点编号与中心黄点的调试图。
+
 ---
 
 ## 任务进度
@@ -141,7 +160,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory debug/preview
 - [x] **A.1** OpenCV 读取摄像头视频流与无头实时预览
 - [x] **A.2** 相机实机标定与内参导出（`640×480`，重投影误差 `0.386 px`）
 - [x] **A.3** 静态二维码检测与 PnP 位姿解算（`q`、`θ`、`α`）
-- [ ] **A.4** 蓝色灯条识别与小装甲板静态测距测角
+- [x] **A.4** 蓝色灯条识别与小装甲板静态测距测角
 - [ ] **A.5** 移动装甲板实时跟踪
 - [ ] **A.6** 二维码与装甲板联合识别，解算 `l` 与 `φ`
 
