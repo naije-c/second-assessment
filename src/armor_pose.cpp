@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     constexpr double RAD2DEG = 180.0 / CV_PI;
 
     for (const auto& cnt : contours) {
-        if (cnt.size() < 5) continue;
+        if (contourArea(cnt) < 15.0) continue;
 
         // 套上一个面积最小的斜矩形，通过矩形的四个角点来求出灯条对应矩形的中轴线上下端点
         RotatedRect rect = minAreaRect(cnt);
