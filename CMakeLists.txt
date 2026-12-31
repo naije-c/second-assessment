@@ -21,3 +21,12 @@ add_executable(armor_track
 )
 target_include_directories(armor_track PRIVATE include ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(armor_track PRIVATE ${OpenCV_LIBS})
+
+add_executable(vision_main
+    src/vision_main.cpp
+    src/qr_detector.cpp
+    src/armor_detector.cpp
+    src/armor_tracker.cpp
+)
+target_include_directories(vision_main PRIVATE include ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(vision_main PRIVATE ${OpenCV_LIBS})
