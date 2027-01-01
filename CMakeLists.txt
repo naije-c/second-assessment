@@ -30,3 +30,9 @@ add_executable(vision_main
 )
 target_include_directories(vision_main PRIVATE include ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(vision_main PRIVATE ${OpenCV_LIBS})
+
+add_executable(serial_b1
+    src/serial_b1.cpp
+    src/serial_port.cpp
+)
+target_include_directories(serial_b1 PRIVATE include)
