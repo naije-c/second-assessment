@@ -1,7 +1,9 @@
 #include "armor_detector.hpp"
 #include "armor_tracker.hpp"
 #include "geometry.hpp"
+#include "protocol.hpp"
 #include "qr_detector.hpp"
+#include "serial_port.hpp"
 #include <opencv2/opencv.hpp>
 #include <chrono>
 #include <cstdio>
@@ -25,7 +27,9 @@ static const char* stateName(TrackState s) {
 }
 
 int main(int argc, char** argv) {
+    // 参数1：摄像头设备（默认 /dev/video0）；参数2（可选）：串口设备（传入即开启瞄准下发）
     string device = (argc >= 2) ? argv[1] : "/dev/video0";
+    string serialDev = (argc >= 3) ? argv[2] : "";
 
     // 读取相机内参和标定分辨率
     FileStorage fs("config/camera.yml", FileStorage::READ);
@@ -49,6 +53,16 @@ int main(int argc, char** argv) {
     cap.set(CAP_PROP_FRAME_HEIGHT, calH);
     filesystem::create_directories("debug/preview");
 
+    // 传入串口参数时打开与 DM-02 的通信链路
+    SerialPort serial;
+    if (!serialDev.empty()) {
+        if (!serial.open(serialDev, 115200)) {
+            cerr << "打开串口失败：" << serialDev << endl;
+            return 1;
+        }
+        cout << "串口已打开：" << serialDev << " (115200 8N1)" << endl;
+    }
+
     ArmorTracker tracker(5, 180.0);
     deque<Point2f> trail;
 
@@ -66,6 +80,7 @@ int main(int argc, char** argv) {
     auto prevTime = Clock::now();
     auto nextPreview = Clock::now();
     auto nextPrint = Clock::now();
+    auto nextTx = Clock::now();
 
     int frameIdx = 0;
     bool firstFrame = true;
@@ -88,7 +103,7 @@ int main(int argc, char** argv) {
         double dt = chrono::duration<double>(t0 - prevTime).count();
         prevTime = t0;
 
-        // 二维码检测与多帧平均锁存
+        // 二维码检测与多帧平均锁存（锁存期间电机尚未转动，用来确定初始箭头基准）
         if (!qrLocked) {
             QrDetection curQr;
             if (detectQr(frame, K, dist, curQr, 70.0f)) {
@@ -135,11 +150,27 @@ int main(int argc, char** argv) {
 
         GeometryResult geo;
         if (qrSamples > 0 && tr.state != TrackState::LOST) {
-            geo = solveGeometry(qrPose.tvec, tr.pos);
+            geo = solveGeometry(qrPose.tvec, tr.pos, qrPose.normal);
         }
 
         auto t1 = Clock::now();
         ++frameIdx;
+
+        // 串口下发瞄准帧（上限 50Hz）：必须等二维码锁存完成后才发 valid=1，避免锁存中途带动电机
+        if (serial.isOpen() && t1 >= nextTx) {
+            nextTx = t1 + chrono::milliseconds(20);
+            uint8_t payload[9] = {};
+            if (qrLocked && geo.valid) {
+                payload[0] = 1;
+                proto::packFloat(payload + 1, static_cast<float>(geo.targetYawRad));
+                proto::packFloat(payload + 5, static_cast<float>(geo.lMm));
+            } else {
+                payload[0] = 0;
+                proto::packFloat(payload + 1, 0.0f);
+                proto::packFloat(payload + 5, 0.0f);
+            }
+            serial.sendFrame(proto::CMD_AIM, payload, 9);
+        }
 
         // 终端 5Hz 输出结果
         if (t1 >= nextPrint) {
@@ -150,8 +181,12 @@ int main(int argc, char** argv) {
             if (geo.valid) {
                 cout << " l=" << setw(6) << geo.lMm << "mm"
                      << " phi=" << setw(6) << geo.phiDeg << "deg"
+                     << " yaw=" << setw(6) << geo.targetYawDeg << "deg"
                      << " (q=" << geo.qMm << "mm, v=" << geo.vMm
                      << "mm, qr_alpha=" << qrPose.alphaDeg << "deg)";
+                if (serial.isOpen()) {
+                    cout << (qrLocked ? " [TX]" : " [LOCKING]");
+                }
             } else {
                 cout << " waiting target (qr=" << qrSamples << ")";
             }
@@ -187,17 +222,17 @@ int main(int argc, char** argv) {
                 putText(frame, lbl.str(), mid + Point2f(-35, -10),
                         FONT_HERSHEY_SIMPLEX, 0.5, Scalar(0, 255, 255), 1, LINE_AA);
                 ostringstream plbl;
-                plbl << fixed << setprecision(1) << "phi=" << geo.phiDeg << "deg";
-                putText(frame, plbl.str(), qrPose.center2d + Point2f(-45, 62),
-                        FONT_HERSHEY_SIMPLEX, 0.5, Scalar(0, 200, 255), 1, LINE_AA);
+                plbl << fixed << setprecision(1) << "phi=" << geo.phiDeg
+                     << " yaw=" << geo.targetYawDeg;
+                putText(frame, plbl.str(), qrPose.center2d + Point2f(-55, 62),
+                        FONT_HERSHEY_SIMPLEX, 0.45, Scalar(0, 200, 255), 1, LINE_AA);
             }
 
             ostringstream hud;
             hud << fixed << setprecision(1)
                 << "#" << frameIdx << " [" << stateName(tr.state) << "] ";
             if (geo.valid) {
-                hud << "l=" << geo.lMm << "mm phi=" << geo.phiDeg << "deg"
-                    << " (q=" << geo.qMm << " v=" << geo.vMm << ")";
+                hud << "l=" << geo.lMm << "mm phi=" << geo.phiDeg << " yaw=" << geo.targetYawDeg;
             } else if (qrSamples == 0) {
                 hud << "waiting QR...";
             } else {

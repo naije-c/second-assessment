@@ -27,6 +27,7 @@ add_executable(vision_main
     src/qr_detector.cpp
     src/armor_detector.cpp
     src/armor_tracker.cpp
+    src/serial_port.cpp
 )
 target_include_directories(vision_main PRIVATE include ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(vision_main PRIVATE ${OpenCV_LIBS})
