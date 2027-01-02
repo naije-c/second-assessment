@@ -1,5 +1,7 @@
+#include "aim_cmd.hpp"
 #include "protocol.hpp"
 #include "bsp/sys.h"
+#include "bsp/time.h"
 #include "bsp/uart.h"
 #include "utils/os.h"
 
@@ -18,6 +20,7 @@ struct MulRequest {
 
 proto::FrameParser g_parser;
 MulRequest g_mul_req = {0.0f, 0.0f, 0.0f, false};
+AimCommand g_aim_cmd = {};
 
 // UART RX DMA 空闲中断回调：运行在中断上下文，只做快速解包和拷贝，不做阻塞发送
 void uart_rx_cb(bsp_uart_e device, const uint8_t *data, size_t len) {
@@ -34,11 +37,23 @@ void uart_rx_cb(bsp_uart_e device, const uint8_t *data, size_t len) {
             g_mul_req.b = proto::unpackFloat(frame.payload + 4);
             g_mul_req.c = proto::unpackFloat(frame.payload + 8);
             g_mul_req.pending = true;
+        } else if (frame.cmd == proto::CMD_AIM && frame.len == 9) {
+            // B.3/B.4 瞄准帧：记录目标有效位、相对偏航角、间距和接收时刻
+            g_aim_cmd.valid = (frame.payload[0] != 0);
+            g_aim_cmd.target_rad = proto::unpackFloat(frame.payload + 1);
+            g_aim_cmd.dist_mm = proto::unpackFloat(frame.payload + 5);
+            g_aim_cmd.timestamp_ms = bsp_time_get_ms();     // 用于判断超时，要是时间差距过大则放弃移动
         }
     }
 }
 
 } // namespace
+
+void get_aim_cmd(AimCommand &out) {
+    const unsigned long state = bsp_sys_enter_critical();
+    out = g_aim_cmd;
+    bsp_sys_exit_critical(state);
+}
 
 [[noreturn]] void serial_task(void *args) {
     (void)args;

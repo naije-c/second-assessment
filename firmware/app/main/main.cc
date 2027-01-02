@@ -54,13 +54,13 @@ extern "C" [[noreturn]] void app_entrance(void *args) {
     music::play_blocking(ready_tone);
 
     // Init Application Tasks
-    // B.1 阶段先只启动串口通信任务，避免联调串口时电机误动
+    // 同时启动串口通信任务（B.1 乘积 + B.3/B.4 接收瞄准帧）和 6020 电机控制任务（未接电机时自动静默）
     BSP_ASSERT(os::task::static_create(
         serial_task, nullptr, "serial_task", 512, os::task::Priority::HIGH
     ));
-    // BSP_ASSERT(os::task::static_create(
-    //     example_task, nullptr, "example_task", 512, os::task::Priority::HIGH
-    // ));
+    BSP_ASSERT(os::task::static_create(
+        example_task, nullptr, "example_task", 512, os::task::Priority::HIGH
+    ));
 
     for (;;) {
         if (hw_failed == 0) {
